@@ -13,3 +13,20 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install ".[test,implant]"
       - run: pytest
+  hosted:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t enti .
+      - name: Start it and listen to a song over the web
+        run: |
+          KEY=ci-only-key-not-a-secret-000
+          docker run -d --name enti -p 8000:8000 --memory 2g -e ENTI_KEY=$KEY enti
+          for i in $(seq 60); do curl -sf localhost:8000/health && break; sleep 1; done
+          ffmpeg -version >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          ffmpeg -v error -f lavfi -i "sine=440:duration=240,apulsator=hz=2" song.mp3
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/shelf)" = 401
+          ID=$(curl -sf -H "X-Enti: 1" --data-binary @song.mp3 "localhost:8000/k/$KEY/upload?title=test" | sed 's/.*"id":"\([^"]*\)".*/\1/')
+          curl -sf -H "Content-Type: application/json" -d "{\"song\":\"$ID\"}" localhost:8000/k/$KEY/api/listen | grep SECTIONS
+      - if: always()
+        run: docker logs enti
