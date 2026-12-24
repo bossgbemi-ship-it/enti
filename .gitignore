@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.venv/
+.env
+# never commit music, notes or trained weights
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.safetensors
+feel.jsonl
+lessons/
+my-implant/

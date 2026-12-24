@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "enti"
+version = "0.1.0"
+description = "Entị: an ear any AI can plug into"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "librosa>=0.11",
+  "matplotlib>=3.8",
+  "mcp>=2.3,<3",
+  "numpy>=1.26",
+  "pyloudnorm>=0.1.1",
+  "scipy>=1.11",
+  "soundfile>=0.12",
+  "starlette>=0.40",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+stems = ["demucs>=4.0"]
+lyrics = ["faster-whisper>=1.0"]
+words = ["torch>=2.2", "transformers>=5"]
+implant = ["torch>=2.2", "transformers>=5", "safetensors>=0.4"]
+test = ["pytest>=8"]
+
+[project.scripts]
+enti = "enti.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/enti"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]

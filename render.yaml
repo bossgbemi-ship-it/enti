@@ -1,0 +1,16 @@
+# Starting point for Render. Check plan prices before you deploy.
+services:
+  - type: web
+    name: enti
+    runtime: docker
+    plan: standard
+    healthCheckPath: /health
+    envVars:
+      - key: ENTI_KEY
+        generateValue: true
+      - key: ENTI_WORKERS
+        value: "1"
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 10

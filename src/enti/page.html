@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Entị: teach it to feel</title>
+<style>
+:root{--ink:#1b1026;--purple:#5b2a9d;--gold:#f6b81c;--paper:#fbf5e6;--soft:#e9dcf7;--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.45 "Avenir Next",Avenir,"Segoe UI",Roboto,sans-serif}
+header{background:var(--purple);color:#fff;border-bottom:3px solid var(--ink);padding:20px 20px 24px;background-image:radial-gradient(#4a1f85 1.6px,transparent 1.7px);background-size:9px 9px}
+header>div{max-width:980px;margin:auto}main{max-width:1020px;margin:auto}
+h1{font-size:clamp(52px,13vw,104px);line-height:1.05;margin:0;font-weight:900;letter-spacing:-.045em;color:var(--gold);-webkit-text-stroke:2px var(--ink);paint-order:stroke fill;text-shadow:4px 4px 0 var(--ink)}
+header p{margin:8px 0 0;max-width:34ch;font-size:19px;background:var(--purple)}
+main{padding:28px 20px 60px;display:grid;gap:36px}
+@media(min-width:800px){main{grid-template-columns:300px 1fr;gap:56px}}
+h2{font-size:21px;margin:0 0 12px;font-weight:850;letter-spacing:-.01em}
+button,.file{font:inherit;font-weight:750;min-height:46px;padding:9px 18px;border:2px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer;box-shadow:3px 3px 0 var(--ink);transition:transform .12s var(--ease),box-shadow .12s var(--ease);border-radius:3px;display:inline-flex;align-items:center}
+button:active,.file:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--ink)}
+button.go{background:var(--gold)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,.file:focus-within,summary:focus-visible{outline:3px solid var(--purple);outline-offset:3px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+ul{list-style:none;padding:0;margin:18px 0 0}
+#songs button{width:100%;box-shadow:none;border-width:0 0 2px;background:none;border-radius:0;justify-content:space-between;gap:12px;text-align:left;padding:11px 8px;overflow-wrap:anywhere}
+#songs button[aria-current=true]{background:var(--gold)}
+time,.t{font-variant-numeric:tabular-nums}
+audio{width:100%;display:block;margin:0 0 18px}
+#title{font-size:clamp(25px,6vw,38px);line-height:1.12;font-weight:900;letter-spacing:-.025em;margin:0 0 16px;overflow-wrap:anywhere}
+form{border:2px solid var(--ink);background:#fff;padding:18px;margin-top:20px;box-shadow:5px 5px 0 var(--purple)}
+label{display:block;font-weight:750;margin-bottom:6px}
+textarea,input[type=text]{width:100%;font:inherit;padding:10px;border:2px solid var(--ink);border-radius:3px;background:var(--paper);margin-bottom:14px}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+#notes li{border-top:2px solid var(--ink);padding:12px 0;display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:start}
+#notes button{min-height:44px;padding:4px 10px;box-shadow:none}
+#notes p{margin:8px 0;overflow-wrap:anywhere}
+#notes small{display:block;opacity:.75}
+#say{position:sticky;top:0;background:var(--ink);color:#fff;padding:10px 20px;font-weight:650;z-index:2}
+summary{font-weight:750;cursor:pointer;padding:11px 0}
+code{overflow-wrap:anywhere;background:var(--soft);padding:2px 5px}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div><h1>Entị</h1><p>AI can measure a song. Only you can tell it what the song does to you.</p></div></header>
+<div id="say" role="status" hidden></div>
+<main>
+<section aria-labelledby="h-songs">
+  <h2 id="h-songs">Songs</h2>
+  <label class="file">Add a song<input id="file" type="file" accept="audio/*,video/mp4,.m4a,.flac,.wav,.mp3"></label>
+  <ul id="songs"></ul>
+  <details>
+    <summary>Connect an AI</summary>
+    <p>Give this address to any AI app that takes a custom connector:</p>
+    <p><code id="mcp"></code></p>
+    <button id="copy" type="button">Copy address</button>
+    <p>Treat it like a password. Anyone who has it can hear your songs.</p>
+  </details>
+</section>
+<section aria-labelledby="title">
+  <div id="empty"><p id="hint">Add a song to begin.</p></div>
+  <div id="open" hidden>
+    <p id="title"></p>
+    <audio id="player" controls preload="metadata"></audio>
+    <div class="row"><button class="go" id="mark" type="button">I felt something</button></div>
+    <form id="form" hidden>
+      <label for="words">What did it do to you, around <span id="range" class="t"></span>?</label>
+      <textarea id="words" rows="3" maxlength="500" required placeholder="The drums drop out and my chest gets tight"></textarea>
+      <label for="who">Your name</label>
+      <input id="who" type="text" maxlength="60" autocomplete="given-name">
+      <div class="row"><button class="go">Teach it</button><button type="button" id="again">Hear it again</button><button type="button" id="cancel">Never mind</button></div>
+    </form>
+    <ul id="notes"></ul>
+  </div>
+</section>
+</main>
+<script>
+if (!location.pathname.endsWith('/')) location.replace(location.pathname + '/');
+const $ = id => document.getElementById(id), player = $('player');
+let data = {songs: [], notes: []}, now = null, span = [0, 0], timer;
+const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+function say(text, stay) { $('say').textContent = text; $('say').hidden = !text; clearTimeout(timer); if (text && !stay) timer = setTimeout(() => say(''), 4000); }
+async function ask(url, opt) {
+  const r = await fetch(url, opt), j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+  return j;
+}
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+async function refresh() { data = await ask('shelf'); draw(); }
+function draw() {
+  $('songs').replaceChildren(...data.songs.map(s => {
+    const li = el('li'), b = el('button'); b.type = 'button';
+    b.append(el('span', s.title), el('span', clock(s.duration), 't'));
+    b.setAttribute('aria-current', now === s.id); b.onclick = () => open(s.id); li.append(b); return li;
+  }));
+  $('hint').textContent = data.songs.length ? 'Pick a song to begin.' : 'Add a song to begin.';
+  $('notes').replaceChildren(...data.notes.filter(n => n.song === now).sort((a, b) => a.start - b.start).map(n => {
+    const li = el('li'), go = el('button', clock(n.start), 't'), p = el('p', n.words), x = el('button', 'Remove');
+    go.type = x.type = 'button'; go.setAttribute('aria-label', 'Play from ' + clock(n.start));
+    p.append(el('small', n.who));
+    go.onclick = () => { player.currentTime = n.start; player.play(); };
+    x.onclick = async () => { if (x.dataset.sure) { try { await ask('notes/' + n.id, {method: 'DELETE'}); await refresh(); } catch (e) { say(e.message); } } else { x.dataset.sure = 1; x.textContent = 'Sure?'; } };
+    li.append(go, p, x); return li;
+  }));
+}
+function open(id) {
+  now = id; const s = data.songs.find(s => s.id === id);
+  $('title').textContent = s.title; player.src = 'audio/' + id;
+  $('empty').hidden = true; $('open').hidden = false; $('form').hidden = true; draw();
+}
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  say('Taking in ' + f.name + '. This can take a minute.', true);
+  try {
+    const r = await ask('upload?title=' + encodeURIComponent(f.name.replace(/\.[^.]+$/, '')), {method: 'POST', headers: {'X-Enti': '1'}, body: f});
+    await refresh(); open(r.id); say('Added. Press play.');
+  } catch (err) { say(err.message, true); }
+  e.target.value = '';
+};
+$('mark').onclick = () => {
+  // People press a beat after they feel it, so reach back a little.
+  const t = player.currentTime, end = player.duration || t + 2;
+  span = [Math.max(0, Math.min(t - 4, end - 1)), Math.min(end, t + 2)]; player.pause();
+  $('range').textContent = clock(span[0]) + ' to ' + clock(span[1]);
+  $('form').hidden = false; $('words').focus();
+};
+$('again').onclick = () => { player.currentTime = span[0]; player.play(); };
+$('cancel').onclick = () => { $('form').hidden = true; };
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    await ask('api/teach_feel', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({song: now, start: span[0], end: span[1], words: $('words').value, who: $('who').value || 'someone'})});
+    $('words').value = ''; $('form').hidden = true; await refresh(); say('Learned. Keep going.');
+  } catch (err) { say(err.message, true); }
+};
+$('mcp').textContent = location.href.replace(/[^/]*$/, '') + 'mcp';
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('mcp').textContent); say('Copied.'); } catch { say('Press and hold the address to copy it.'); } };
+refresh().catch(e => say(e.message, true));
+</script>
+</body>
+</html>
