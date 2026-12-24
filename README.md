@@ -70,7 +70,8 @@ The same notes become training data for a model that takes sound in directly. Se
 - Beat one, chords, section letters and melody are estimates. Only major and minor chords are named.
 - Songs without a steady tempo get weaker bar numbers and no pocket reading.
 - Without `enti[stems]`, layers are rough splits. `centre` is not a clean vocal.
-- Tests use synthetic songs with known answers. Real records are harder, and accuracy on them has not been measured yet.
+- The tests use synthetic songs with known answers. A first check on five real beats labelled with BPM and key got every tempo right. It named the key or its relative on four, and flagged the fifth as uncertain. That is a small sample.
+- In dense mixes many chords are marked `?`, which means a weak guess.
 
 ## Settings
 

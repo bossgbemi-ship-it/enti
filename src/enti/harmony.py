@@ -51,6 +51,11 @@ def _analyse(song):
     edges = beats if len(beats) >= 8 else np.arange(0, song.duration, 0.5)
     edges = np.unique(np.concatenate([[0], edges, [song.duration]]))
     t, names = _templates()
+    # Chords that belong to the key get a small head start.
+    root, mode = keys[0][1].split()
+    tonic = (NAMES.index(root) + (3 if mode == "minor" else 0)) % 12
+    home = {NAMES[(tonic + i) % 12] + m for i, m in ((0, ""), (2, "m"), (4, "m"), (5, ""), (7, ""), (9, "m"))}
+    lean = np.array([0.06 if x in home else 0.0 for x in names])
     loud = np.percentile(energy, 95)
     scores = []
     for a, b in zip(edges[:-1], edges[1:]):
@@ -60,8 +65,10 @@ def _analyse(song):
             scores.append(np.concatenate([np.zeros(24), [1.0]]))
             continue
         v = np.median(seg, axis=1)
-        s = t @ (v / (np.linalg.norm(v) + 1e-9))
-        scores.append(np.concatenate([s, [0.6]]))
+        # Drums and voices raise all twelve notes together. Take that floor out before matching.
+        v = np.maximum(0, v - np.percentile(v, 40))
+        s = t @ (v / (np.linalg.norm(v) + 1e-9)) + lean
+        scores.append(np.concatenate([s, [0.4]]))
     scores = np.array(scores)
     path = _smooth(scores)
     chords = []
@@ -79,7 +86,7 @@ def _analyse(song):
             "key_runner_up": keys[1][1], "tuning_cents": tuning * 100, "chords": chords}
 
 
-def _smooth(scores, stay=0.18):
+def _smooth(scores, stay=0.3):
     """Viterbi with a cost for changing chord."""
     n, k = scores.shape
     best, back = scores[0].copy(), np.zeros((n, k), int)

@@ -203,7 +203,7 @@ async def describe(server, base):
             "operationId": t.name, "summary": t.description.split(". ")[0][:120], "description": t.description,
             "requestBody": {"required": True, "content": {"application/json": {"schema": schema}}},
             "responses": {"200": {"description": "What the ear heard", "content": {kind: {}}}}}}
-    return {"openapi": "3.1.0", "info": {"title": "Entị", "version": "0.1.0", "description": INSTRUCTIONS},
+    return {"openapi": "3.1.0", "info": {"title": "Entị", "version": "0.2.0", "description": INSTRUCTIONS},
             "servers": [{"url": base}], "paths": paths,
             "components": {"securitySchemes": {"key": {"type": "http", "scheme": "bearer"}}}, "security": [{"key": []}]}
 

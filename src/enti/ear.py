@@ -11,6 +11,7 @@ from . import feel, form, harmony, layers, library, neural, rhythm, tone
 from .audio import EarError, clock, encode_mp3
 
 BANDS = tuple(tone.BANDS)
+SURE = 0.75
 
 
 def ways_to_hear():
@@ -79,7 +80,7 @@ def _key(h):
 
 
 def _chords_in(h, a, b):
-    out = [c["chord"] for c in h["chords"] if min(c["end"], b) - max(c["start"], a) > 0.25 * min(b - a, 2)]
+    out = [_sure(c) for c in h["chords"] if min(c["end"], b) - max(c["start"], a) > 0.25 * min(b - a, 2)]
     return " ".join(out) or "none"
 
 
@@ -111,11 +112,11 @@ def listen(song, start=0, end=None):
         out += [f"{clock(c['at'])}  {c['kind']}  ({c['level_change_db']:+.1f} dB){'  ABRUPT' if c['abrupt'] else ''}" for c in ch]
 
     edges, rows = f["edges"], np.array(_bars(s))
-    top = rows.max(axis=0)
-    digit = np.clip(np.round(9 + (rows - top) / 4), 0, 9).astype(int)
+    top = np.percentile(rows, 95, axis=0)
+    digit = np.clip(np.round(9 + (rows - top) / 2), 0, 9).astype(int)
     pick = [i for i in range(len(rows)) if edges[i + 1] > start and edges[i] < end]
     group = max(1, int(np.ceil(len(pick) / 48)))
-    out.append(f"\nBARS  texture = {', '.join(BANDS)}; 9 is that band's fullest in this song, each step down is 4 dB"
+    out.append(f"\nBARS  texture = {', '.join(BANDS)}; 9 is that band's fullest in this song, each step down is 2 dB; ? = chord is a weak guess"
                + (f"; {group} bars per line" if group > 1 else ""))
     for k in range(0, len(pick), group):
         g = pick[k:k + group]
@@ -127,8 +128,12 @@ def listen(song, start=0, end=None):
     return "\n".join(out)
 
 
+def _sure(c):
+    return c["chord"] + ("" if c["fit"] >= SURE or c["chord"] == "none" else "?")
+
+
 def _loop(h, x):
-    seq = [c["chord"] for c in h["chords"] if c["end"] > x["start"] + 0.3 and c["start"] < x["end"] - 0.3]
+    seq = [_sure(c) for c in h["chords"] if c["end"] > x["start"] + 0.3 and c["start"] < x["end"] - 0.3]
     for n in range(1, 9):
         if len(seq) >= 2 * n and all(seq[i] == seq[i % n] for i in range(len(seq))):
             return " ".join(seq[:n]) + " (loops)"
@@ -155,13 +160,16 @@ def focus(song, on, start=0, end=None, layer="mix", language=None):
             if g["pocket"]:
                 out.append("\nPocket: average distance from an even grid. Under about 8 ms is within measuring error.")
                 for k, v in g["pocket"].items():
+                    if v["spread_ms"] > 25:
+                        out.append(f"{k:<5}  too busy to judge, hits are spread by {v['spread_ms']:.0f} ms")
+                        continue
                     where = "on the grid" if abs(v["ms"]) < 8 else f"{abs(v['ms']):.0f} ms {'late, laid back' if v['ms'] > 0 else 'early, pushing'}"
                     out.append(f"{k:<5}  {where}; varies by {v['spread_ms']:.0f} ms over {v['hits']} hits")
         return "\n".join(out)
     if on == "harmony":
         h = harmony.analyse(s)
         rows = [f"{clock(max(c['start'], a))}  {c['chord']:<4} {min(c['end'], b) - max(c['start'], a):4.1f}s"
-                f"{'' if c['fit'] > 0.8 else '  unsure'}" for c in h["chords"] if c["end"] > a and c["start"] < b]
+                f"{'' if c['fit'] >= SURE else '  unsure'}" for c in h["chords"] if c["end"] > a and c["start"] < b]
         more = f"\n{len(rows) - 80} more. Narrow the stretch." if len(rows) > 80 else ""
         return f"key {_key(h)}\ntuning {h.get('tuning_cents', 0):+.0f} cents from A440\nOnly major and minor chords are named, so sevenths and suspensions show as their nearest triad.\n" + "\n".join(rows[:80]) + more
     if on == "melody":

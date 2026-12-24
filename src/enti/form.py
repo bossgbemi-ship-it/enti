@@ -7,6 +7,8 @@ from . import rhythm
 from .audio import SR, db, mono
 
 LSR = 22050
+# Roughly one octave each, so losing just the sub or just the hats counts as a real change.
+EDGES = (20, 65, 130, 260, 520, 1200, 2800, 6000, 11000)
 
 
 def analyse(song):
@@ -30,36 +32,39 @@ def grid(song):
 
 
 def bar_features(song, edges):
+    """Level of 8 bands in each bar, in dB below that band's normal full level."""
     y = librosa.resample(mono(song.audio()), orig_sr=SR, target_sr=LSR)
-    mel = librosa.feature.melspectrogram(y=y, sr=LSR, hop_length=512, n_mels=40)
-    chroma = librosa.feature.chroma_stft(y=y, sr=LSR, hop_length=512, n_fft=4096)
+    power = np.abs(librosa.stft(y, n_fft=4096, hop_length=512)) ** 2
+    f = librosa.fft_frequencies(sr=LSR, n_fft=4096)
+    bands = np.array([power[(f >= lo) & (f < hi)].sum(axis=0) for lo, hi in zip(EDGES[:-1], EDGES[1:])])
     rows, level = [], []
     for a, b in zip(edges[:-1], edges[1:]):
         i = int(a * LSR / 512)
         j = max(i + 1, int(b * LSR / 512))
-        m, c = mel[:, i:j].mean(axis=1), chroma[:, i:j].mean(axis=1)
-        rows.append(np.concatenate([10 * np.log10(m + 1e-7) / 12, c * 2]))
+        rows.append(10 * np.log10(bands[:, i:j].mean(axis=1) + 1e-9))
         level.append(db(np.sqrt((y[int(a * LSR):int(b * LSR)] ** 2).mean())))
-    return np.array(rows), level
+    rows = np.array(rows)
+    return np.clip(rows - np.percentile(rows, 90, axis=0), -20, 6), level
+
+
+def _apart(a, b):
+    return float(np.sqrt(((a - b) ** 2).mean()))
 
 
 def _analyse(song):
     edges = grid(song)
     feats, level = bar_features(song, edges)
     n = len(feats)
-    dist = np.sqrt(((feats[:, None] - feats[None]) ** 2).sum(-1))
-    scale = np.median(dist[dist > 0]) if (dist > 0).any() else 1
-    sim = np.exp(-dist / (scale + 1e-9))
 
-    # A boundary is where bars match their own side but not the other side.
+    # A boundary is where the bars after sound different, on average, from the bars before.
+    # Averaging over four bars lets a chord loop cancel itself out.
     nov = np.zeros(n)
     for i in range(1, n):
         w = min(4, i, n - i)
-        nov[i] = (sim[i - w:i, i - w:i].mean() + sim[i:i + w, i:i + w].mean()) / 2 - sim[i - w:i, i:i + w].mean()
-    cut = max(0.08, nov.mean() + 0.5 * nov.std())
+        nov[i] = _apart(feats[i - w:i].mean(axis=0), feats[i:i + w].mean(axis=0)) * min(1, (w + 1) / 4)
     cuts = [0]
     for i in range(1, n):
-        if nov[i] >= cut and nov[i] == nov[max(1, i - 1):i + 2].max() and i - cuts[-1] >= 2 and n - i >= 2:
+        if nov[i] >= 2.2 and nov[i] == nov[max(1, i - 2):i + 3].max() and i - cuts[-1] >= 2 and n - i >= 2:
             cuts.append(i)
     cuts.append(n)
 
@@ -67,19 +72,16 @@ def _analyse(song):
     peak = max(level)
     for a, b in zip(cuts[:-1], cuts[1:]):
         centre = feats[a:b].mean(axis=0)
-        d = [np.linalg.norm(centre - c) for c in seen]
-        if d and min(d) < 0.6 * scale:
+        d = [_apart(centre, c) for c in seen]
+        if sections:
+            d[ord(sections[-1]["label"]) - 65] = 99  # a new section never keeps its neighbour's letter
+        if d and min(d) < 2:
             label = int(np.argmin(d))
         else:
             seen.append(centre)
-            label = len(seen) - 1
-        if sections and sections[-1]["label"] == chr(65 + label % 26):
-            a = cuts[cuts.index(a) - 1]
-            while a and edges[a] > sections[-1]["start"]:
-                a = cuts[cuts.index(a) - 1]
-            sections.pop()
+            label = min(len(seen) - 1, 25)
         lv = 10 * np.log10(np.mean([10 ** (x / 10) for x in level[a:b]]))
-        sections.append({"label": chr(65 + label % 26), "start": edges[a], "end": edges[b], "bars": b - a,
+        sections.append({"label": chr(65 + label), "start": edges[a], "end": edges[b], "bars": b - a,
                          "level_db": round(float(lv), 1), "below_loudest_db": round(float(peak - lv), 1)})
     changes = [_change(song, s["start"]) for s in sections[1:]]
     return {"edges": edges, "level_db": level, "sections": sections, "changes": changes}
