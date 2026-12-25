@@ -83,6 +83,13 @@ class Bridge(nn.Module):
         return self.leave(q) * self.gain
 
 
+def moment(seconds, width):
+    """A fixed pattern for each point in time, so the model knows when it is, not just what it hears."""
+    t = torch.as_tensor(seconds, dtype=torch.float32)[:, None]
+    f = torch.exp(torch.arange(0, width, 2) / width * -np.log(3600.0))[None]
+    return torch.cat([torch.sin(t * f), torch.cos(t * f)], dim=1)[:, :width]
+
+
 class Implant(nn.Module):
     def __init__(self, llm, tok, encoder, bridge):
         super().__init__()
@@ -118,7 +125,9 @@ class Implant(nn.Module):
     def sound_words(self, clips):
         dev = next(self.bridge.parameters()).device
         w = [self.windows(c) for c in clips]
-        out = self.bridge(self.encoder(torch.cat(w).to(dev))) * self.scale
+        out = self.bridge(self.encoder(torch.cat(w).to(dev)))
+        when = np.concatenate([np.arange(len(x)) * WINDOW for x in w])
+        out = (out + 0.1 * moment(when, out.shape[-1]).to(out)[:, None]) * self.scale
         return [p.flatten(0, 1) for p in out.split([len(x) for x in w])]
 
     def prompt(self, question):

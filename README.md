@@ -8,14 +8,17 @@ Most AI systems cannot hear. Entị gives them several ways to listen, and lets 
 
 | Way to hear | What the AI gets | Needs |
 |---|---|---|
-| `listen` | The song as a written score: tempo, key, sections, changes, bar by bar chords and texture | built in |
-| `focus` | One thing up close: rhythm and pocket, harmony, melody, tone, transitions | built in |
+| `listen` | The song as a written score: tempo, key, sections, changes, chords bar by bar | built in |
+| `split` | True vocals, drums, bass and other. Everything else gets sharper after this | built in |
+| `focus` | One thing up close: groove and pocket, harmony, notes, tone, transitions, instruments | built in |
+| `balance` | Whether anything overwhelms the mix, judged against music you love | built in |
+| `learn_target` | A new mix target from any songs you choose | built in |
+| `check` | A test of the AI's own description before it says it to you | built in |
 | `look` | A picture of the sound | built in |
 | `play` | Real audio of any clip or layer, for AIs that accept sound | built in |
 | `compare` | Two moments side by side, such as mix against reference | built in |
 | `feel` | What people said about moments that measure alike | your notes |
 | `focus` on lyrics | Transcribed words with times | `enti[lyrics]` |
-| vocal, drum, bass stems | True separation for every tool above | `enti[stems]` |
 | `match_words` | Which phrases fit the sound best | `enti[words]` |
 | `hear_direct` | Sound wired straight into an open language model | a trained implant |
 
@@ -29,6 +32,10 @@ You need Python 3.10 or newer and [ffmpeg](https://ffmpeg.org).
 pip install .
 enti listen song.mp3
 ```
+
+The first listen downloads a beat tracker (83 MB). The first split downloads three stem models (81 MB). Run `enti models` to fetch them all up front. Splitting takes a little longer than the song itself on a two core machine, once per song.
+
+Why it is built this way: [docs/WHY.md](docs/WHY.md).
 
 ## Plug an AI in
 
@@ -67,11 +74,11 @@ The same notes become training data for a model that takes sound in directly. Se
 ## What it gets wrong
 
 - Tempo can come out at half or double. The other options are always listed.
-- Beat one, chords, section letters and melody are estimates. Only major and minor chords are named.
-- Songs without a steady tempo get weaker bar numbers and no pocket reading.
-- Without `enti[stems]`, layers are rough splits. `centre` is not a clean vocal.
-- The tests use synthetic songs with known answers. A first check on five real beats labelled with BPM and key got every tempo right. It named the key or its relative on four, and flagged the fifth as uncertain. That is a small sample.
-- In dense mixes many chords are marked `?`, which means a weak guess.
+- Chords, section letters and instrument names are estimates. `?` marks a weak chord.
+- Keys: on 17 beats labelled by the person who made them, 13 matched exactly, up from 8 in version 0.2. Some of those labels were targets given to a beat generator, not confirmed keys, so treat this as a guide.
+- It names real instruments better than synth copies. A horn line may be called trumpet or saxophone.
+- Stems are good, not perfect. A saxophone can leak into vocals.
+- The models learned mostly from Western music. Expect more mistakes on rhythms and tunings they never met.
 
 ## Settings
 
@@ -80,12 +87,13 @@ The same notes become training data for a model that takes sound in directly. Se
 | `ENTI_HOME` | Where songs and notes live | `~/.enti` |
 | `ENTI_KEY` | Secret for a networked ear, 20 characters or more | none |
 | `ENTI_IMPLANT` | Folder of a trained implant | none |
-| `ENTI_STEM_MODEL` | Demucs model | `htdemucs` |
+| `ENTI_MODELS` | Where big models are kept | inside `ENTI_HOME` |
+| `ENTI_OFFLINE` | Set to 1 to forbid model downloads | off |
 | `ENTI_LYRICS_MODEL` | Whisper size | `small` |
 | `ENTI_WORDS_MODEL` | CLAP model | `laion/larger_clap_music` |
 | `ENTI_WORKERS` | Songs analysed at once | `2` |
 
-Songs and notes never go into this repo. Back up `ENTI_HOME`. The optional models have their own licences, so check them before selling anything built on this.
+Songs and notes never go into this repo. Back up `ENTI_HOME`. Credits and licences for the built in models are in [THIRD_PARTY.md](THIRD_PARTY.md). The optional models have their own terms, so check them before selling anything built on this.
 
 ## Test
 

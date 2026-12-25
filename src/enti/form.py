@@ -4,6 +4,7 @@ import librosa
 import numpy as np
 
 from . import rhythm
+from .layers import STEMS
 from .audio import SR, db, mono
 
 LSR = 22050
@@ -12,7 +13,9 @@ EDGES = (20, 65, 130, 260, 520, 1200, 2800, 6000, 11000)
 
 
 def analyse(song):
-    return song.cached("form", lambda: _analyse(song))
+    from .layers import split_done
+    split = split_done(song)
+    return song.cached("form-split" if split else "form", lambda: _analyse(song, split))
 
 
 def grid(song):
@@ -51,9 +54,26 @@ def _apart(a, b):
     return float(np.sqrt(((a - b) ** 2).mean()))
 
 
-def _analyse(song):
+def _stem_levels(song, edges):
+    """How present each instrument is in every bar, in dB below its own full level."""
+    rows = []
+    for name in STEMS:
+        y = song.audio(layer=name)
+        full = [db(np.sqrt((y[int(a * SR):int(b * SR)] ** 2).mean())) for a, b in zip(edges[:-1], edges[1:])]
+        rows.append(full)
+    rows = np.array(rows).T
+    loud = np.percentile(rows, 90, axis=0)
+    real = loud > loud.max() - 30  # a stem that is nearly silent all song is leakage, not a player
+    return np.where(real, np.clip(rows - loud, -20, 6), 0), rows, real
+
+
+def _analyse(song, split):
     edges = grid(song)
     feats, level = bar_features(song, edges)
+    if split:
+        # An instrument dropping out is the clearest sign of a new section, so it counts double.
+        seen, players, real = _stem_levels(song, edges)
+        feats = np.concatenate([feats, seen[:, real], seen[:, real]], axis=1)
     n = len(feats)
 
     # A boundary is where the bars after sound different, on average, from the bars before.
@@ -83,6 +103,12 @@ def _analyse(song):
         lv = 10 * np.log10(np.mean([10 ** (x / 10) for x in level[a:b]]))
         sections.append({"label": chr(65 + label), "start": edges[a], "end": edges[b], "bars": b - a,
                          "level_db": round(float(lv), 1), "below_loudest_db": round(float(peak - lv), 1)})
+    if split:
+        full = np.percentile(players, 90, axis=0)
+        for x, a, b in zip(sections, cuts[:-1], cuts[1:]):
+            now = 10 * np.log10(np.mean(10 ** (players[a:b] / 10), axis=0))
+            x["players"] = {n: "out" if d < -15 else "low" if d < -6 else "in"
+                            for n, d, r in zip(STEMS, now - full, real) if r}
     changes = [_change(song, s["start"]) for s in sections[1:]]
     return {"edges": edges, "level_db": level, "sections": sections, "changes": changes}
 

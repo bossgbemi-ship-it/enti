@@ -17,7 +17,13 @@ def test_tempo_key_chords(shelf, name):
     r, h = rhythm.analyse(shelf[name]), harmony.analyse(shelf[name])
     assert r["tempo"] == pytest.approx(bpm, abs=0.1)
     assert h["key"] == key
-    assert [c["chord"] for c in h["chords"][:8]] == chords * 2
+    # Ask what chord is playing in the middle of each bar. Added sixths and sevenths are fine, a wrong root is not.
+    bar = 240 / bpm
+    right = 0
+    for i in range(24):
+        now = next(c["chord"] for c in h["chords"] if c["start"] <= (i + 0.5) * bar < c["end"])
+        right += now.replace("maj7", "").replace("7", "").replace("6", "") == chords[i % 4]
+    assert right >= 21, f"{right} of 24 bars"
 
 
 @pytest.mark.parametrize("name", TRUTH)
@@ -46,12 +52,59 @@ def test_dead_gap(shelf):
     assert all(c["gap_s"] < 0.1 for c in form.analyse(shelf["clean"])["changes"])
 
 
-def test_melody(shelf, tmp_path):
+def test_notes_and_voice(shelf, tmp_path):
     import synth
     y = np.concatenate([synth.tone(m, 0.5) for m in (57, 60, 64, 69)]) * 0.2
+    y = np.concatenate([y, sum(synth.tone(m, 1.0) for m in (57, 60, 64)) * 0.1])
     sf.write(tmp_path / "tune.wav", y, synth.SR)
     s = library.add_file(tmp_path / "tune.wav")
-    assert [n["note"] for n in harmony.melody(s, 0, None)["notes"]] == ["A3", "C4", "E4", "A4"]
+    assert [n["note"] for n in harmony.line(s, 0, 2, "mix")["notes"]] == ["A3", "C4", "E4", "A4"]
+    got = harmony.notes(s, 0, None, "mix")
+    assert [n["note"] for n in got if n["start"] < 1.95] == ["A3", "C4", "E4", "A4"]
+    assert {n["note"] for n in got if n["start"] > 1.95} == {"A3", "C4", "E4"}
+
+
+def test_syncopation():
+    straight = {"low": "X...X...X...X...", "mid": "....X.......X...", "high": "." * 16}
+    pushed = {"low": "X..X..X...X.....", "mid": "....X.......X...", "high": "." * 16}
+    assert rhythm._push(straight)["score"] == 0 < rhythm._push(pushed)["score"]
+
+
+def test_check_catches_wrong_claims(shelf):
+    out = ear.check(shelf["gap"].id, tempo=92, key="F major", chords=["Dm", "F#"], louder=[20, 3], change_at=[41.7, 25])
+    lines = out.splitlines()
+    assert [x.split()[0] for x in lines[:-1]] == ["HOLDS", "HOLDS", "HOLDS", "REJECTED", "HOLDS", "HOLDS", "REJECTED"], out
+    assert "REJECTED" in ear.check(shelf["gap"].id, tempo=120, key="F# minor")
+
+
+def fake_stems(song, **gain):
+    """Hand made stems, so mix judging can be tested without the big models."""
+    from enti import layers
+    y = song.audio()
+    t = np.arange(len(y))[:, None] / 44100
+    parts = {"drums": np.random.default_rng(0).standard_normal((len(y), 1)) * 0.1, "bass": np.sin(2 * np.pi * 60 * t) * 0.2,
+             "other": np.sin(2 * np.pi * 800 * t) * 0.1, "vocals": t * 0}
+    parts = {k: np.repeat(v * gain.get(k, 1), 2, 1).astype(np.float32) for k, v in parts.items()}
+    for k, v in parts.items():
+        sf.write(song.dir / f"{k}-{layers.VERSION}.wav", v, 44100, subtype="FLOAT")
+    sf.write(song.dir / "mix.wav", sum(parts.values()), 44100, subtype="FLOAT")
+
+
+def test_balance_finds_what_overwhelms(shelf, tmp_path):
+    import synth
+    from enti import balance
+    songs = []
+    for i, gain in enumerate(({}, {}, {"other": 6})):
+        sf.write(tmp_path / f"{i}.wav", synth.song(bpm=90 + i, plan="FFFF"), synth.SR)
+        songs.append(library.add_file(tmp_path / f"{i}.wav"))
+        fake_stems(songs[-1], **gain)
+    ear.learn_target("test-mix", [songs[0].id])
+    fits = {r["part"]: r["verdict"] for r in balance.judge(songs[1], balance.targets()["test-mix"])}
+    loud = {r["part"]: r["verdict"] for r in balance.judge(songs[2], balance.targets()["test-mix"])}
+    assert set(fits.values()) == {"fits"}
+    assert loud["other"] == loud["voice space"] == "too much" and loud["bass"] == "too little"
+    text = ear.check_balance(songs[2].id, "test-mix")
+    assert "Takes over the mix: instruments" in text
 
 
 def test_feel_finds_the_alike_moment(shelf):

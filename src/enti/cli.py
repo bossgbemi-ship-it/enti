@@ -17,6 +17,7 @@ def main(argv=None):
     s.add_argument("--host", default=os.environ.get("ENTI_HOST", "127.0.0.1"))
     s.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     sub.add_parser("key", help="make a secret key")
+    sub.add_parser("models", help="download the big models now instead of on first use (about 170 MB)")
     a = sub.add_parser("add", help="add a song from a file or link")
     a.add_argument("source")
     a.add_argument("--title")
@@ -50,6 +51,10 @@ def run(args):
         server.build().run("stdio")
     elif args.cmd == "serve":
         server.serve(args.host, args.port, os.environ.get("ENTI_KEY"))
+    elif args.cmd == "models":
+        from . import models
+        for name in models.BIG:
+            print(name, models.fetch(name))
     elif args.cmd == "key":
         print(secrets.token_urlsafe(24))
     elif args.cmd == "add":

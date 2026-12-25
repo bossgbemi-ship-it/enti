@@ -7,11 +7,11 @@ import os
 
 import numpy as np
 
-from . import feel, form, harmony, layers, library, neural, rhythm, tone
+from . import balance, feel, form, harmony, layers, library, neural, players, rhythm, tone
 from .audio import EarError, clock, encode_mp3
 
 BANDS = tuple(tone.BANDS)
-SURE = 0.75
+SURE = 0.45
 
 
 def ways_to_hear():
@@ -21,23 +21,28 @@ def ways_to_hear():
     return f"""Choose whichever fits the question. You can mix them and go back as often as you like.
 
 listen       ON   The whole song or a stretch as a written score: tempo, key, sections, changes, bar by bar chords and texture. Start with this.
-focus        ON   One thing up close: rhythm, harmony, melody, tone, transitions. Best on a short stretch.
+split        ON   Pull the song into vocals, drums, bass and other. Slow the first time, and it makes every other sense sharper. Do it whenever the answer matters.
+focus        ON   One thing up close: rhythm, harmony, melody, tone, transitions, instruments (needs split).
              {on(neural.has("faster_whisper"), "enti[lyrics]")} focus on lyrics
+balance      ON   Does anything overwhelm the mix? Judged against a target learned from music someone loves. Targets: {", ".join(balance.targets()) or "none yet"}.
+learn_target ON   Teach a new target from one or more songs.
 look         ON   A picture of the sound. Good if you can see images: builds, gaps, filter sweeps, crowded mixes.
 play         ON   The real audio of a short clip, whole or one layer, at any speed. Only useful if you accept audio input.
 compare      ON   Two moments side by side, from the same song or different songs.
 feel         ON   What people said about moments that measure like this one ({len(feel.notes())} notes taught so far).
+check        ON   Test your own description against the sound before you say it to anyone.
 match_words  {on(neural.has("transformers") and neural.has("torch"), "enti[words]")} Which of your own phrases fits the sound best.
 hear_direct  {on(implant, "a trained implant, see docs/IMPLANT.md")} Ask a model that has the sound wired straight in.
 
 Layers you can isolate: {", ".join(layers.available())}
-{"" if layers.has_demucs() else "These layers are rough splits, not true stems. centre is everything in the middle, not a clean vocal."}
+vocals, drums, bass and other are true stems. The rest are quick rough cuts.
 
-How to listen well:
-1. add_song or songs, then listen to the whole thing once.
-2. Pick the moments that matter and focus, look or compare there.
-3. Check feel before describing emotion. If it has nothing close, say the emotion is your reading, not a measurement.
-4. Tempo can be counted at half or double. Beat one, chords and section labels are estimates.
+How to listen well, borrowed from systems that do it best:
+1. listen to the whole thing once. Then split it and listen again.
+2. Work outward: first the plain facts (tempo, key, who plays), then how it moves (chords, groove, sections), then what it adds up to.
+3. Go back to the moments that matter with focus, look, balance or compare.
+4. Use feel before describing emotion. If it has nothing close, say the emotion is your reading, not a measurement.
+5. Before you answer, run your main claims through check and drop or fix whatever it rejects.
 """
 
 
@@ -56,6 +61,16 @@ def songs():
     """List the songs on the shelf with their ids."""
     rows = [f"{s.id}  {clock(s.duration)}  {s.title}" for s in library.all_songs()]
     return "\n".join(rows) or "The shelf is empty. Use add_song."
+
+
+def split(song):
+    """Pull a song into vocals, drums, bass and other. Slow the first time, instant after. Chords, groove, sections and instruments all get sharper once it is done."""
+    s = library.Song(song)
+    layers.need_stems(s)
+    lv = players.levels(s, 0, None)
+    lead = max(lv.values())
+    rows = [f"{n:<7} {v:6.1f} dB{'   barely there, treat as not playing' if v < lead - 25 else ''}" for n, v in lv.items()]
+    return "Split. Average level of each part:\n" + "\n".join(rows) + "\nCall listen again for a sharper score."
 
 
 def _bars(song):
@@ -84,6 +99,15 @@ def _chords_in(h, a, b):
     return " ".join(out) or "none"
 
 
+def _drift(r):
+    if r["steady"]:
+        return ", steady as a click"
+    local = [x for _, x in r.get("drift", [])]
+    if len(local) > 1 and max(local) - min(local) > 0.8:
+        return f", NOT steady: it moves between {min(local):.1f} and {max(local):.1f}"
+    return ", loose: the hits do not sit on one even grid"
+
+
 def listen(song, start=0, end=None):
     """Read a song as a score: tempo, key, sections, changes, then bar by bar. Leave start and end empty for the whole song, or zoom into seconds."""
     s = library.Song(song)
@@ -93,19 +117,24 @@ def listen(song, start=0, end=None):
     out = [f"{s.title}  id {s.id}  length {clock(s.duration)}"]
     if r["tempo"]:
         halves = " or ".join(f"{x:.0f}" for x in r["alternatives"]) if r.get("alternatives") else ""
-        out.append(f"tempo {r['tempo']:.1f} BPM" + (f" (could be counted at {halves})" if halves else "")
-                   + ("" if r["steady"] else ", NOT steady: treat bar numbers loosely"))
+        out.append(f"tempo {r['tempo']:.1f} BPM" + (f" (could be counted at {halves})" if halves else "") + _drift(r))
     else:
         out.append("no pulse found")
     out.append(f"key {_key(h)}")
+    done = layers.split_done(s)
+    out.append("heard from separated stems" if done else "heard from the full mix. Call split for sharper chords, sections and who is playing")
+    if done:
+        who = [w["label"] for w in players.summary(s) if w["best"] >= players.CLEAR and w["share"] >= 0.15]
+        if who:
+            out.append(f"instruments besides drums and bass: {', '.join(who[:6])}")
     lufs = whole.get("lufs")
     out.append(f"sound {', '.join(tone.words(whole))}; {'loudness ' + str(lufs) + ' LUFS, ' if lufs is not None else ''}true peak {whole['true_peak_db']} dB")
-    out.append("\nSECTIONS (same letter = similar sound, level is dB below the loudest bar)")
+    out.append("\nSECTIONS (same letter = similar sound, level is dB below the loudest bar, [ ] = parts that are low or out)")
     for x in f["sections"]:
         if x["end"] > start and x["start"] < end:
             y = s.audio(x["start"], x["end"])
             out.append(f"{x['label']}  {clock(x['start'])} to {clock(x['end'])}  {x['bars']} bars  "
-                       f"-{x['below_loudest_db']} dB  {', '.join(tone.words(tone.measure(y)))}  chords {_loop(h, x)}")
+                       f"-{x['below_loudest_db']} dB  {', '.join(tone.words(tone.measure(y)))}{_who(x)}  chords {_loop(h, x)}")
     ch = [c for c in f["changes"] if start <= c["at"] <= end]
     if ch:
         out.append("\nCHANGES")
@@ -129,7 +158,12 @@ def listen(song, start=0, end=None):
 
 
 def _sure(c):
-    return c["chord"] + ("" if c["fit"] >= SURE or c["chord"] == "none" else "?")
+    return c["chord"] + ("" if c["fit"] >= SURE or c["chord"] in ("none", "?") else "?")
+
+
+def _who(x):
+    changed = [f"{n} {v}" for n, v in x.get("players", {}).items() if v != "in"]
+    return f"  [{', '.join(changed)}]" if changed else ""
 
 
 def _loop(h, x):
@@ -141,7 +175,7 @@ def _loop(h, x):
 
 
 def focus(song, on, start=0, end=None, layer="mix", language=None):
-    """Hear one thing up close. on = rhythm, harmony, melody, tone, transitions or lyrics. melody reads up to 30 seconds from the chosen layer."""
+    """Hear one thing up close. on = rhythm, harmony, melody, tone, transitions, instruments or lyrics. melody reads up to 60 seconds from the chosen layer (30 for vocals)."""
     s = library.Song(song)
     a, b = s.span(start, end)
     if on == "rhythm":
@@ -149,14 +183,22 @@ def focus(song, on, start=0, end=None, layer="mix", language=None):
         if not r["tempo"]:
             return "No pulse found."
         bars = [clock(t) for t in r["bars"] if a <= t <= b][:16]
-        out = [f"{r['tempo']:.2f} BPM, {'steady' if r['steady'] else 'drifting or loose'}. Rhythm is measured over the whole song.",
+        out = [f"{r['tempo']:.2f} BPM, {_drift(r).lstrip(', ')}. {'Groove read from the drum stem' if r.get('from_drums') else 'Groove read from the full mix, so chords and bass blur it. Split first for the drums alone'}.",
                f"Bars start at: {' '.join(bars)}",
                f"Confidence that beat one is right: {'good' if r.get('downbeat_margin', 0) > 0.25 else 'weak, it is a guess'}"]
         g = r.get("groove")
         if g:
-            out.append("\nAverage bar in 16 steps (X strong, x lighter). A band can pick up chords or bass as well as drums.")
+            out.append("\nA typical bar in 16 steps (X = hit in most bars, x = in some). A band can pick up chords or bass as well as drums.")
             out.append("       1...2...3...4...")
             out += [f"{k:<5}  {v}" for k, v in g["pattern"].items()]
+            push = g["push"]
+            if push["hits"]:
+                hits = ", ".join(f"{'kick or low' if q['band'] == 'low' else 'snare or mid'} on step {q['step']}" for q in push["hits"])
+                out.append(f"\nSyncopation score {push['score']}: {hits}. These land early and leave the stronger beat open, "
+                           "which is what makes a body fill the gap. Listening studies found a medium amount moves people most, "
+                           "but this score has no fixed best value: compare it with songs that already work.")
+            else:
+                out.append("\nSyncopation score 0: every hit lands on the strong steps. Solid, but nothing pulls ahead.")
             if g["pocket"]:
                 out.append("\nPocket: average distance from an even grid. Under about 8 ms is within measuring error.")
                 for k, v in g["pocket"].items():
@@ -171,15 +213,35 @@ def focus(song, on, start=0, end=None, layer="mix", language=None):
         rows = [f"{clock(max(c['start'], a))}  {c['chord']:<4} {min(c['end'], b) - max(c['start'], a):4.1f}s"
                 f"{'' if c['fit'] >= SURE else '  unsure'}" for c in h["chords"] if c["end"] > a and c["start"] < b]
         more = f"\n{len(rows) - 80} more. Narrow the stretch." if len(rows) > 80 else ""
-        return f"key {_key(h)}\ntuning {h.get('tuning_cents', 0):+.0f} cents from A440\nOnly major and minor chords are named, so sevenths and suspensions show as their nearest triad.\n" + "\n".join(rows[:80]) + more
+        return f"key {_key(h)}\ntuning {h.get('tuning_cents', 0):+.0f} cents from A440\nTwo methods voted on the key: {', '.join(f'{k} say {v}' for k, v in h.get('key_votes', {}).items())}.\n" + "\n".join(rows[:80]) + more
     if on == "melody":
-        m = harmony.melody(s, a, b, layer)
-        rows = [f"{clock(n['start'])}  {n['note']:<4} {n['length']:.2f}s"
-                + (f"  {n['cents_off']:+d} cents" if abs(n["cents_off"]) > 15 else "")
-                + (f"  slides {n['slide']:+.1f} semitones" if abs(n["slide"]) >= 0.4 else "")
-                + ("  unsure" if n["confidence"] < 0.3 else "") for n in m["notes"]]
-        return (f"Strongest single line in {layer}, {clock(m['start'])} to {clock(m['end'])}. "
-                "In a full mix this may jump between instruments.\n" + ("\n".join(rows) or "No clear single line here."))
+        done = layers.split_done(s)
+        use = layer if layer != "mix" or not done else "other"
+        if use == "vocals":
+            m = harmony.line(s, a, b, use)
+            rows = [f"{clock(n['start'])}  {n['note']:<4} {n['length']:.2f}s"
+                    + (f"  {n['cents_off']:+d} cents" if abs(n["cents_off"]) > 15 else "")
+                    + (f"  slides {n['slide']:+.1f} semitones" if abs(n["slide"]) >= 0.4 else "")
+                    + ("  unsure" if n["confidence"] < 0.3 else "") for n in m["notes"]]
+            return f"The voice, {clock(m['start'])} to {clock(m['end'])}\n" + ("\n".join(rows) or "No clear singing here.")
+        found = harmony.notes(s, a, min(b, a + 60), use)
+        rows, last = [], None
+        for n in found:
+            text = f"{n['note']} {n['length']:.2f}s{'?' if n['strength'] < 0.4 else ''}"
+            if last is not None and n["start"] - last < 0.04:
+                rows[-1] += f" + {text}"
+            else:
+                rows.append(f"{clock(n['start'])}  {text}")
+                last = n["start"]
+        extra = f"\n{len(rows) - 90} more. Narrow the stretch." if len(rows) > 90 else ""
+        note = "" if done or layer != "mix" else " This is the full mix, so drums and voices leak in. Split first for a clean read."
+        return f"Every note heard in {use}, {clock(a)} to {clock(min(b, a + 60))}. + means together, ? means faint.{note}\n" + ("\n".join(rows[:90]) or "No clear notes here.") + extra
+    if on == "instruments":
+        rows = players.summary(s, a, b)
+        text = [f"{r['label']:<34} {'clear' if r['best'] >= players.CLEAR else 'maybe'} ({r['best']:.2f}), in {r['share']:.0%} of the stretch, clearest around {clock(r['at'])}" for r in rows]
+        lv = players.levels(s, a, b)
+        return ("Parts, average level: " + ", ".join(f"{k} {v} dB" for k, v in lv.items()) + "\nHeard in what is left after drums, bass and voice are removed:\n"
+                + ("\n".join(text) or "Nothing it can name.") + "\nThis names real instruments better than synth copies of them. Not listed does not mean not there.")
     if on == "tone":
         m = tone.full(s.audio(a, b, layer))
         bal = "\n".join(f"  {k:<9} {v:6.1f} dB   {m['side_share'][k]:.0%} of it is in the sides" for k, v in m["balance_db"].items())
@@ -191,11 +253,11 @@ def focus(song, on, start=0, end=None, layer="mix", language=None):
         return "\n".join(f"{clock(c['at'])}  {c['kind']}  level {c['level_change_db']:+.1f} dB, silence {c['gap_s']}s"
                          f"{'  ABRUPT' if c['abrupt'] else ''}" for c in ch) or "No section changes in that stretch."
     if on == "lyrics":
-        use = layer if layer != "mix" else ("vocals" if layers.has_demucs() else "mix")
+        use = layer if layer != "mix" else ("vocals" if layers.split_done(s) else "mix")
         r = neural.lyrics(s, a, b, use, language)
         head = f"Heard as {r['language']} ({r['language_confidence']:.0%} sure), from {use}. Machine transcription: expect mistakes, more so in Yoruba and Pidgin."
         return head + "\n" + "\n".join(f"{clock(x['start'])}  {x['text']}{'  [unsure]' if x['confidence'] < 0.45 else ''}" for x in r["lines"])
-    raise EarError("focus on one of: rhythm, harmony, melody, tone, transitions, lyrics.")
+    raise EarError("focus on one of: rhythm, harmony, melody, tone, transitions, instruments, lyrics.")
 
 
 def look(song, start=0, end=None, layer="mix"):
@@ -289,3 +351,120 @@ def hear_direct(song, question, start=0, end=None):
     s = library.Song(song)
     a, b = s.span(start, end, longest=30)
     return "The implanted model says (check it against listen): " + ask(path, s.audio(a, b), question)
+
+
+def check_balance(song, against=None, start=0, end=None):
+    """Does any part overwhelm the mix, and is there room for a voice? Judges every second against a target learned from music someone loves. against = a target name from ways_to_hear."""
+    s = library.Song(song)
+    known = balance.targets()
+    if not known:
+        raise EarError("No targets yet. Use learn_target with songs whose mix you love.")
+    name = against or ("oga-stay-and-play" if "oga-stay-and-play" in known else next(iter(known)))
+    if name not in known:
+        raise EarError(f"No target called {name}. Choose from: {', '.join(known)}.")
+    a, b = s.span(start, end)
+    t = known[name]
+    rows = balance.judge(s, t, a, b)
+    out = [f"{s.title} {clock(a)} to {clock(b)} against '{name}' ({t['songs']} song{'s' if t['songs'] > 1 else ''})", "",
+           f"{'part':<12}{'now':>7}{'target':>8}{'range':>16}  verdict"]
+    for r in rows:
+        out.append(f"{r['part']:<12}{r['now']:>7.1f}{r['target']:>8.1f}{r['low']:>8.1f} to {r['high']:>5.1f}  {r['verdict']}"
+                   + (f" by {max(r['now'] - r['high'], r['low'] - r['now']):.1f} dB" if r["verdict"] != "fits" else "")
+                   + (f", outside {r['outside']:.0%} of the time" if r["outside"] > 0.3 else ""))
+    hogs = [h for h in balance.takeovers(s, a, b)]
+    out.append("")
+    if hogs:
+        out.append("Takes over the mix: " + "; ".join(f"{'instruments' if h['part'] == 'other' else h['part']} {clock(h['start'])} to {clock(h['end'])}" for h in hogs[:12]))
+    else:
+        out.append("No single part takes over for three seconds or more.")
+    out.append("dB compared with the whole mix, so overall loudness does not matter. other = instruments besides drums and bass. "
+               "voice space = how much those instruments fill 300 to 3400 Hz, so too much means a singer has to fight. "
+               "Outside the range is a difference from the target, not always a mistake: intros and breakdowns move on purpose.")
+    return "\n".join(out)
+
+
+def learn_target(name, songs):
+    """Learn a mix target from one or more songs on the shelf that someone loves the sound of. Only numbers are kept."""
+    t = balance.learn(name, [library.Song(x) for x in songs])
+    return f"Learned '{name}' from {t['songs']} song(s), {t['seconds']} seconds of music.\n" + "\n".join(
+        f"{k:<12} usually {v[1]:.1f} dB, between {v[0]:.1f} and {v[2]:.1f}" for k, v in t["ranges"].items())
+
+
+def check(song, tempo=None, key=None, chords=None, instruments=None, louder=None, change_at=None):
+    """Test your description before you share it. Give any of: tempo in BPM, key like "C minor", chords as a list, instruments as a list, louder as [time that is louder, time that is quieter], change_at as a list of seconds where you say a section changes."""
+    s = library.Song(song)
+    rows = []
+    add = lambda claim, ok, why: rows.append((claim, {True: "HOLDS", False: "REJECTED", None: "CAN'T TELL"}[ok], why))
+    if tempo is not None:
+        r = rhythm.analyse(s)
+        if not r["tempo"]:
+            add(f"tempo {tempo}", None, "no pulse found")
+        else:
+            same = [m for m in (1, 0.5, 2) if abs(tempo / (r["tempo"] * m) - 1) < 0.015]
+            add(f"tempo {tempo}", bool(same), f"measured {r['tempo']:.1f}" + (", counted at half or double" if same and same[0] != 1 else ""))
+    if key is not None:
+        h = harmony.analyse(s)
+        said = _same_key(key)
+        if not h.get("key"):
+            add(f"key {key}", None, "no clear key")
+        elif said == h["key"]:
+            add(f"key {key}", True, "best match")
+        elif said == h["key_runner_up"] and h["key_margin"] < 0.05:
+            add(f"key {key}", None, f"a close second to {h['key']}")
+        else:
+            add(f"key {key}", False, f"heard {_key(h)}")
+    if chords:
+        h = harmony.analyse(s)
+        time = {}
+        for c in h["chords"]:
+            time[c["chord"]] = time.get(c["chord"], 0) + c["end"] - c["start"]
+        for c in chords:
+            near = {n: v for n, v in time.items() if n == c}
+            family = {n: v for n, v in time.items() if n != c and _root(n) == _root(c)}
+            if near:
+                add(f"chord {c}", True, f"heard for {near[c]:.0f}s")
+            elif family:
+                add(f"chord {c}", None, f"heard {max(family, key=family.get)} instead, same root")
+            else:
+                add(f"chord {c}", False, "not heard")
+    if instruments:
+        best = {n: v for r in players.summary(s) for n, v in r["members"].items()}
+        lv = players.levels(s, 0, None)
+        for i in instruments:
+            low = i.lower()
+            stem = {"drums": "drums", "bass": "bass", "vocals": "vocals", "voice": "vocals", "singing": "vocals"}.get(low)
+            if stem:
+                there = lv[stem] > max(lv.values()) - 25
+                add(f"instrument {i}", there, f"{stem} stem at {lv[stem]} dB, loudest stem {max(lv.values())} dB")
+                continue
+            hit = max((v for n, v in best.items() if low in n or n in low), default=0)
+            add(f"instrument {i}", True if hit >= players.CLEAR else None,
+                f"score {hit:.2f}" + ("" if hit >= players.CLEAR else ", too weak to back you up. It may be a synth copy, or not there"))
+    if louder:
+        up, down = (tone.measure(s.audio(*s.span(max(0, t - 2), t + 2)))["level_db"] for t in louder)
+        d = up - down
+        add(f"{clock(louder[0])} louder than {clock(louder[1])}", True if d > 1 else None if d > -1 else False, f"{d:+.1f} dB")
+    for t in change_at or []:
+        at = [c["at"] for c in form.analyse(s)["changes"]]
+        gap = min((abs(x - t) for x in at), default=999)
+        add(f"section change at {clock(t)}", gap < 3, f"nearest measured change is {clock(min(at, key=lambda x: abs(x - t)))}" if at else "no changes found")
+    if not rows:
+        raise EarError("Give at least one claim to test.")
+    held = sum(r[1] == "HOLDS" for r in rows)
+    return "\n".join(f"{b:<11} {a}: {c}" for a, b, c in rows) + f"\n{held} of {len(rows)} hold. Fix or drop the rest, or say plainly that you are not sure."
+
+
+def _root(chord):
+    return chord[:2] if chord[1:2] in ("b", "#") else chord[:1]
+
+
+FLATS = {"Db": "C#", "D#": "Eb", "Gb": "F#", "G#": "Ab", "A#": "Bb"}
+
+
+def _same_key(text):
+    parts = text.replace("min", " min").replace("maj", " maj").split()
+    root = parts[0] if parts else ""
+    minor = root.endswith("m") and len(root) > 1 or any(p.startswith("min") for p in parts[1:])
+    root = root.rstrip("m")
+    root = root[:1].upper() + root[1:]
+    return f"{FLATS.get(root, root)} {'minor' if minor else 'major'}"

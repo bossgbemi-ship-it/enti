@@ -19,7 +19,7 @@ def text(r):
 
 async def tour(client, song):
     names = {t.name for t in (await client.list_tools()).tools}
-    assert {"ways_to_hear", "listen", "focus", "look", "play", "feel", "hear_direct"} <= names
+    assert {"ways_to_hear", "split", "balance", "check", "listen", "focus", "look", "play", "feel", "hear_direct"} <= names
     assert "listen" in text(await client.call_tool("ways_to_hear", {}))
     assert "104.0 BPM" in text(await client.call_tool("listen", {"song": song}))
     pic = (await client.call_tool("look", {"song": song, "start": 5, "end": 15})).content[0]

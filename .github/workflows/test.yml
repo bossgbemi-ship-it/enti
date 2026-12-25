@@ -12,6 +12,7 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install ".[test,implant]"
+      - run: ENTI_MODELS=$HOME/.cache/enti-models enti models
       - run: pytest
   hosted:
     runs-on: ubuntu-latest

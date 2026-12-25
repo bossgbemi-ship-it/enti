@@ -108,17 +108,20 @@ def test_clap_encoder_fits(monkeypatch):
     assert M.Bridge(e.dim, 64)(h).shape == (2, 16, 64)
 
 
-def test_stem_wiring(shelf, monkeypatch):
-    """Demucs call and stem files, with random weights so nothing is downloaded."""
-    pytest.importorskip("demucs")
-    import demucs.pretrained
-    from demucs.htdemucs import HTDemucs
+def test_real_stems(shelf):
+    """The real splitter on a song built from known parts: kicks must land in drums, and it must all add back up."""
     from enti import layers
-    monkeypatch.setattr(layers, "_model", None)
-    monkeypatch.setattr(demucs.pretrained, "get_model",
-                        lambda n: HTDemucs(["drums", "bass", "other", "vocals"], channels=8, t_layers=1, segment=4))
     s = shelf["fast"]
-    for stem in layers.STEMS:
-        assert len(s.audio(0, None, stem)) == len(s.audio())
-        layers.layer_path(s, stem).unlink()
-    monkeypatch.setattr(layers, "_model", None)
+    if not all(models_ready()):
+        pytest.skip("stem models not downloaded")
+    y = s.audio(8, 20)
+    parts = layers.split(y)
+    assert np.abs(sum(parts.values()) - y).max() < 1e-4
+    power = {k: float((v ** 2).mean()) for k, v in parts.items()}
+    assert power["vocals"] < 0.05 * max(power.values())
+    assert power["drums"] > 0.1 * max(power.values())
+
+
+def models_ready():
+    from enti import models
+    return [models.ready(n) for n in ("drums", "bass", "vocals")]

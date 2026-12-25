@@ -24,6 +24,10 @@ enti train --data lessons --out my-implant --llm Qwen/Qwen3-4B
 
 `--encoder small` trains a tiny listener from nothing. It is there for tests. Use the default for music.
 
+## A ready made one
+
+NVIDIA's Music Flamingo is an open model that already takes music in directly. It needs a strong graphics card and its licence covers non-commercial research only, so Entị does not include it. It is worth trying beside your own.
+
 ## Is it really hearing?
 
 A model can sound convincing while ignoring the audio. So after training, Entị tests songs it never heard twice: once with the right sound and once with the wrong one. If swapping the sound makes no difference, it is guessing.
