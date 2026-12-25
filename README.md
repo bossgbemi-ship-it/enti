@@ -45,7 +45,7 @@ Why it is built this way: [docs/WHY.md](docs/WHY.md).
 {"mcpServers": {"enti": {"command": "enti", "args": ["mcp"]}}}
 ```
 
-**Over the internet.** Works with AI apps that accept a custom connector address. Put it on any host that runs Docker, with at least 2 GB of memory and a disk mounted at `/data`:
+**Over the internet.** Works with AI apps that accept a custom connector address. Put it on any host that runs Docker, with a disk mounted at `/data`. Listening fits in 2 GB of memory. Splitting peaks above 3 GB, so choose 4 GB if you want stems:
 
 ```bash
 enti key                      # makes a secret, keep it safe
@@ -75,7 +75,7 @@ The same notes become training data for a model that takes sound in directly. Se
 
 - Tempo can come out at half or double. The other options are always listed.
 - Chords, section letters and instrument names are estimates. `?` marks a weak chord.
-- Keys: on 17 beats labelled by the person who made them, 13 matched exactly, up from 8 in version 0.2. Some of those labels were targets given to a beat generator, not confirmed keys, so treat this as a guide.
+- Keys: on 17 beats labelled by the person who made them, 14 matched exactly once some were split, up from 8 in version 0.2. Some of those labels were targets given to a beat generator, not confirmed keys, so treat this as a guide.
 - It names real instruments better than synth copies. A horn line may be called trumpet or saxophone.
 - Stems are good, not perfect. A saxophone can leak into vocals.
 - The models learned mostly from Western music. Expect more mistakes on rhythms and tunings they never met.

@@ -1,4 +1,5 @@
 # Starting point for Render. Check plan prices before you deploy.
+# The standard plan has 2 GB, enough to listen but not to split stems.
 services:
   - type: web
     name: enti
