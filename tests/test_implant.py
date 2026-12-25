@@ -74,7 +74,7 @@ def test_it_hears(tiny, tmp_path):
     m = M.make(tiny, "small")
     before = {k: v.clone() for k, v in m.llm.state_dict().items()}
     held = read(tmp_path, "test")
-    fit(m, read(tmp_path, "train"), steps=150, batch=6, lr=1e-3, log=None)
+    fit(m, read(tmp_path, "train"), steps=300, batch=6, lr=3e-4, log=None)  # faster rates got stuck on 5 of 14 language models
     assert all(torch.equal(v, before[k]) for k, v in m.llm.state_dict().items()), "the language model must stay frozen"
 
     M.save(m, tmp_path / "implant", tiny, "small")

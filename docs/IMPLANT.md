@@ -32,7 +32,7 @@ NVIDIA's Music Flamingo is an open model that already takes music in directly. I
 
 A model can sound convincing while ignoring the audio. So after training, Entị tests songs it never heard twice: once with the right sound and once with the wrong one. If swapping the sound makes no difference, it is guessing.
 
-`tests/test_implant.py` proves the wiring at toy scale: a tiny frozen language model learns to name three kinds of sound it was never trained on, through the bridge alone. That shows the path works. It does not show that it understands records.
+`tests/test_implant.py` proves the wiring at toy scale: a tiny frozen language model learns to name three kinds of sound it was never trained on, through the bridge alone. At a fast learning rate (0.001) the bridge got stuck on 5 of 14 toy language models. At the default rate (0.0003) all five of those learned, so do not raise it to save time. That shows the path works. It does not show that it understands records.
 
 ## How much data
 
