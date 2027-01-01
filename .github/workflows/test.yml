@@ -11,6 +11,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The CPU build of torch. The default one brings several GB of GPU files and fills the disk.
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install ".[test,implant]"
       - run: ENTI_MODELS=$HOME/.cache/enti-models enti models
       - run: pytest
