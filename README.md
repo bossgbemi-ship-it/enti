@@ -101,3 +101,9 @@ Songs and notes never go into this repo. Back up `ENTI_HOME`. Credits and licenc
 pip install ".[test,implant]"
 pytest
 ```
+
+## Licence
+
+MIT for the code in this repo. The bundled and downloaded models keep their own licences, listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Made by [Joseph Adewumi](https://madebyjoseph.com)

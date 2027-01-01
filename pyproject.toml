@@ -7,6 +7,8 @@ name = "enti"
 version = "0.3.0"
 description = "Entị: an ear any AI can plug into"
 readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Joseph Adewumi"}]
 requires-python = ">=3.10"
 dependencies = [
   "librosa>=0.11",
